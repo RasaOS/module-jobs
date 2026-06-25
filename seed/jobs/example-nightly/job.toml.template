@@ -1,0 +1,27 @@
+# Example job definition — this file is yours (project-owned).
+# Edit it into a real job, or delete this whole jobs/example-nightly/ dir.
+# Full field reference: .claude/job-rules.md → "The job definition".
+
+name        = "example-nightly"
+description = "Example nightly job — replace run.sh with real work, set enabled = true, then /job sync."
+schedule    = "0 2 * * *"                      # every day at 02:00 (runner's timezone — see job-runner.md). Validate with /schedule.
+command     = "bash jobs/example-nightly/run.sh"   # the dumb shell call the scheduler runs
+environment = "local"                          # freeform label, or a key in .claude/environments.json if rasa.module.pipelines is mounted
+enabled     = false                            # registered but NOT synced to the scheduler until you flip this to true
+timeout     = "15m"                            # hard kill after this
+concurrency = "skip"                           # "skip" (skip if previous still running) | "queue" | "allow"
+
+[retry]
+max_attempts = 1                               # total attempts including the first; bump for flaky work
+backoff      = "none"                          # "none" | "fixed" | "exponential"
+delay        = "1m"                            # base delay between attempts
+
+[hooks]
+on_success = ""                                # optional shell command after exit 0
+on_failure = ""                                # optional shell command after the final failed attempt
+
+# Soft cross-references (all optional, all degrade gracefully):
+#   command could run a pipeline stage:   bash build/stages/20-build.sh        (rasa.module.pipelines)
+#   command could run a test suite:       bash tests/suites/regression.sh      (rasa.module.tests)
+#   command could run a scheduled audit:  npm audit --audit-level=high         (rasa.module.releases shares this)
+# None of these are required — a job is just a schedule + a shell command.

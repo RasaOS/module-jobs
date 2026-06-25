@@ -1,0 +1,105 @@
+{
+  "$schema": "https://rasa-os.github.io/schema/rasa.schema.v1.json",
+  "contract_version": "1.3.0",
+  "name": "rasa.module.jobs",
+  "version": "0.1.0",
+  "kind": "module",
+  "aliases": [
+    "module-jobs"
+  ],
+  "description": "Portable scheduled/cron-job management (define → register → sync → run → record), mountable into any domain or orchestrator. A job is recurring, time-triggered work — nightly builds, scheduled syncs, periodic audits. The module owns the job-definition format, the JOBS registry, and run-history discipline; the one thing that varies per project — HOW this project actually schedules (cron / launchd / systemd timer / GitHub Actions schedule / k8s CronJob / cloud scheduler) — is delegated to a project-owned .claude/job-runner.md. This module is NOT a runtime scheduler daemon.",
+  "source": {
+    "repo": "https://github.com/RasaOS/module-jobs",
+    "branch": "main"
+  },
+  "tier": "Pro",
+  "capabilities": [
+    "job.scheduling",
+    "job.registry-management",
+    "job.run-history",
+    "job.scheduler-sync"
+  ],
+  "permissions": [
+    "fs:write",
+    "shell:exec"
+  ],
+  "requires": {
+    "parent_kind": [
+      "domain",
+      "orchestrator"
+    ]
+  },
+  "rasa": {
+    "role": "L1-mountable-capability",
+    "shape_pattern": "toolkit",
+    "note": "Engineering-scoped scheduled-job module (one of four — releases, pipelines, tests, jobs). 'Jobs' here means recurring, time-triggered work (nightly builds, scheduled syncs, periodic audits) — NOT agentic auto-* loops, NOT CI workflow definitions, NOT human runbooks. Ships the portable job spine — the job.toml definition format, the jobs/JOBS.md registry, run-history discipline (jobs/runs/), and the 'jobs are dumb shell calls' principle — all Element-owned. The one genuinely per-project concern — HOW this project schedules (the scheduler backend: cron / launchd / systemd timer / GitHub Actions schedule / k8s CronJob / cloud scheduler) plus where run output goes — lives in a project-owned .claude/job-runner.md (seeded skip-if-exists), the jobs analogue of module.releases' release-gate and module.tasks' done-gate. This module maintains the registry + syncs definitions into whatever scheduler the adapter declares; it does NOT run a scheduling daemon itself (that is kernel-runtime territory). Cross-module references (a job's command running a pipeline stage / a test suite / a release audit, an environment soft-linked to the pipelines env registry) are SOFT: present-if-mounted, graceful-if-absent — never a hard requires.elements[] dependency."
+  },
+  "element": {
+    "description": "Element-owned job files mirrored into the install target's .claude/ per canon ELEMENT_CONTRACT.md §7. Refreshed on Element upgrade. The job-runner adapter and the jobs/ ledger are NOT here — they are project-owned (see seed.files).",
+    "files": [
+      {
+        "from": "content/job-rules.md",
+        "to": ".claude/job-rules.md",
+        "policy": "file-replace",
+        "note": "The portable scheduled-job spine: the job.toml definition shape (name, schedule, command, environment, timeout, retry, on_failure/on_success, enabled, concurrency), the jobs/JOBS.md registry format, run-history discipline (jobs/runs/), and the 'jobs are dumb shell calls' principle. Element-owned; refreshed on upgrade. References .claude/job-runner.md for the scheduler backend + how /job sync emits config — it hardcodes neither."
+      },
+      {
+        "from": "content/skills/",
+        "to": ".claude/skills/",
+        "policy": "directory-mirror",
+        "note": "Job skills: /job (define/enable/disable/run-now/sync — the driver), /jobs (read+render the JOBS registry + recent run history), /schedule (validate+explain a cron expression, show next N fire times, suggest common schedules — lightweight + offline). Element-owned; refreshed on upgrade."
+      },
+      {
+        "from": "content/README.md",
+        "to": "content/README.md",
+        "policy": "opt-in",
+        "note": "Describes what this module ships and how it installs. Fork/author-time doc; not installed into consumer projects."
+      }
+    ]
+  },
+  "seed": {
+    "description": "One-time, project-owned files copied at install only (skip-if-exists), per canon ELEMENT_CONTRACT.md §7. These belong to the consuming project after install and are never overwritten on Element upgrade — the project's scheduler adapter and its live job registry + run history. bin/init's seed loop applies file-by-file (no directory-mirror), so each concrete seed file is registered individually.",
+    "files": [
+      {
+        "from": "seed/job-runner.md.template",
+        "to": ".claude/job-runner.md",
+        "policy": "skip-if-exists",
+        "note": "The per-project scheduler adapter — HOW this project actually schedules (the backend: cron / launchd / systemd timer / GitHub Actions schedule / k8s CronJob / cloud), how /job sync should emit and install config for it, and where run output goes. Project-owned; the project fills it. The jobs analogue of module.releases' release-gate. Ships with a minimum-honest default + commented examples for cron, launchd, GitHub Actions schedule, and k8s CronJob. Placeholder-free per the documented skip-if-exists policy gap."
+      },
+      {
+        "from": "seed/jobs/JOBS.md.template",
+        "to": "jobs/JOBS.md",
+        "policy": "skip-if-exists",
+        "note": "The live job registry: a table/timeline of defined jobs with schedule + last-run + status. Project-owned; /job registers, /jobs renders. One example job (example-nightly) ships pre-registered."
+      },
+      {
+        "from": "seed/jobs/example-nightly/job.toml.template",
+        "to": "jobs/example-nightly/job.toml",
+        "policy": "skip-if-exists",
+        "note": "An example job definition (nightly, disabled by default). Shows the full job.toml shape. Project-owned; the project edits or deletes it. Its command soft-references the pipelines/tests modules as an illustration — works as a plain shell call without them."
+      },
+      {
+        "from": "seed/jobs/example-nightly/run.sh",
+        "to": "jobs/example-nightly/run.sh",
+        "policy": "skip-if-exists",
+        "note": "The example job's run script — a minimal stub that echoes and exits 0. Project-owned. The 'dumb shell call' the scheduler invokes; the project replaces the body with real work."
+      },
+      {
+        "from": "seed/jobs/runs/.gitkeep",
+        "to": "jobs/runs/.gitkeep",
+        "policy": "skip-if-exists",
+        "note": "Keeps the run-history directory (jobs/runs/) in version control while empty. Each run appends a record here (timestamp, job, exit code, duration, output ref) — the audit trail for scheduled work. Project-owned."
+      },
+      {
+        "from": "seed/rasa.lock.json.template",
+        "to": ".claude/rasa.lock.json",
+        "policy": "init-only-with-sha",
+        "note": "Stamped with the Element HEAD commit SHA at init time. Lockfile shape per canon Spec §6 (Connection Contract). When co-installed under a parent that also stamps a lockfile, the parent's is authoritative (single-writer-per-path, Lock L-004); in the kernel pull model each Element gets its own holding folder, so no collision. Substitutes the standard {{ELEMENT_*}} / {{TODAY}} placeholders via bin/init."
+      }
+    ]
+  },
+  "scaffold": {
+    "description": "Empty directories created at init by the declarative installer. The jobs/ ledger ships as seed templates instead (bin/init does not implement scaffold.directories), so this stays empty.",
+    "directories": []
+  }
+}

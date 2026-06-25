@@ -1,0 +1,151 @@
+# Job-Runner
+
+**This file is yours.** `rasa.module.jobs` ships the portable scheduled-job
+spine (`.claude/job-rules.md` + the `/job`, `/jobs`, `/schedule` skills),
+but it deliberately does not decide the one thing that varies per project:
+
+- **How this project actually schedules** — which scheduler backend runs
+  your jobs, how `/job sync` installs config into it, and where run output
+  goes.
+
+This file is where you declare all of that. `/job sync` reads it to emit +
+install the scheduler config; `/job run-now` reads it to know where output
+lands. **This module does not run a scheduler daemon** — it hands your job
+definitions to the backend you name below, and that backend does the
+time-triggering.
+
+`/job sync` **hard-stops if no backend is declared here.** Guessing how a
+project schedules is the one inference the skill refuses to make.
+
+---
+
+## Scheduler backend (EDIT THIS — REQUIRED)
+
+> One of: `cron` · `launchd` · `systemd` · `github-actions` · `k8s-cronjob`
+> · `cloud`. `/job sync` translates each job's canonical 5-field cron
+> `schedule` into this backend's dialect.
+
+```sh
+SCHEDULER="<fill me in>"        # e.g. cron
+```
+
+## Timezone (EDIT THIS)
+
+```sh
+# The timezone your schedules are interpreted in. UTC is the safe default;
+# a "2 AM" schedule in an unstated timezone is a latent bug.
+TIMEZONE="UTC"
+```
+
+## Output location (EDIT THIS)
+
+```sh
+# Where stdout/stderr from a run lands. /job run-now writes here; the
+# scheduler should be configured to do the same. The jobs/runs/ record
+# stays small and points at this log.
+RUN_OUTPUT="jobs/runs/logs"      # a dir; one log per run, or a cloud log URL
+```
+
+## Sync mechanics (EDIT THIS)
+
+> How `/job sync` installs the enabled job set into the backend above.
+> Fill in the install command(s) for your backend; see the examples.
+
+```sh
+# /job sync collects every enabled job's job.toml, translates its cron
+# schedule into the backend dialect, and runs the install step below.
+SYNC_INSTALL="<fill me in>"      # e.g. crontab "$GENERATED_CRONTAB"
+```
+
+---
+
+## Examples — delete the ones you don't need
+
+> Pick the block that matches your scheduler, paste it above, and tune it.
+
+### cron (a user crontab or /etc/cron.d)
+
+```markdown
+SCHEDULER="cron"
+TIMEZONE="UTC"
+RUN_OUTPUT="jobs/runs/logs"
+# /job sync emits a managed block (between # >>> rasa.module.jobs and
+# # <<< rasa.module.jobs markers) and installs it into the crontab:
+#   <minute> <hour> <dom> <mon> <dow>  cd <project> && <command> >> <log> 2>&1
+SYNC_INSTALL="crontab jobs/.generated/crontab"
+```
+
+### launchd (macOS, ~/Library/LaunchAgents)
+
+```markdown
+SCHEDULER="launchd"
+TIMEZONE="local"
+RUN_OUTPUT="jobs/runs/logs"
+# /job sync emits one com.<project>.<job>.plist per enabled job translating
+# the cron fields into StartCalendarInterval, then loads it:
+#   launchctl unload <plist> 2>/dev/null; launchctl load <plist>
+SYNC_INSTALL="bash jobs/_lib/launchd-sync.sh"
+```
+
+### GitHub Actions (on: schedule)
+
+```markdown
+SCHEDULER="github-actions"
+TIMEZONE="UTC"     # GitHub Actions cron is always UTC
+RUN_OUTPUT=".github/job-logs"   # or an artifact / the Actions run log
+# /job sync emits a workflow with one `schedule: - cron: "<expr>"` per
+# enabled job (or a matrix); the job step runs <command>. Install = commit:
+SYNC_INSTALL="git add .github/workflows/scheduled-jobs.yml"
+```
+
+### Kubernetes CronJob
+
+```markdown
+SCHEDULER="k8s-cronjob"
+TIMEZONE="UTC"
+RUN_OUTPUT="cluster-logs"   # kubectl logs / your log aggregator
+# /job sync emits one CronJob manifest per enabled job (schedule = the cron
+# expr verbatim; concurrencyPolicy from job.toml concurrency) and applies:
+SYNC_INSTALL="kubectl apply -f jobs/.generated/cronjobs.yaml"
+```
+
+### systemd timers
+
+```markdown
+SCHEDULER="systemd"
+TIMEZONE="UTC"
+RUN_OUTPUT="journald"   # journalctl -u <unit>
+# /job sync emits a <job>.service + <job>.timer pair per enabled job
+# (timer OnCalendar translated from the cron expr) and enables them:
+SYNC_INSTALL="bash jobs/_lib/systemd-sync.sh"
+```
+
+### Cloud scheduler (GCP Cloud Scheduler / AWS EventBridge / Azure)
+
+```markdown
+SCHEDULER="cloud"
+TIMEZONE="UTC"
+RUN_OUTPUT="cloud-logs"
+# /job sync calls the provider API once per enabled job with the cron expr
+# and the command's target (a Cloud Run job, a Lambda, a Function):
+SYNC_INSTALL="bash jobs/_lib/cloud-sync.sh"
+```
+
+---
+
+## Note on co-mounted modules
+
+A job's `command` is just a shell call — it can invoke a sibling module
+without this runner knowing:
+
+- If **`rasa.module.pipelines`** is mounted, a job's `command` can run a
+  pipeline stage (`bash build/stages/20-build.sh`) and its `environment`
+  can name a key from the pipelines env registry
+  (`.claude/environments.json`) — one source of truth for env config.
+- If **`rasa.module.tests`** is mounted, a nightly job's `command` can run
+  a named test suite for scheduled regression.
+- If **`rasa.module.releases`** is mounted, a scheduled audit job can run
+  the same audit command the release path runs on ship.
+
+None of these change how *this* file works — they're just what the
+`command` strings point at. Keep them soft.

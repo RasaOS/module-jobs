@@ -1,0 +1,26 @@
+# Jobs
+
+> This file is yours (project-owned). It is the live scheduled-job
+> registry. `/job` maintains this table (registering on define, updating
+> last-run on run); `/jobs` renders it. Schedule is a canonical 5-field
+> cron expression. Format reference: `.claude/job-rules.md`.
+
+| Job | Schedule | Enabled | Last run | Status | Description |
+|---|---|---|---|---|---|
+| example-nightly | `0 2 * * *` | ⏸️ | — never — | — never — | Example nightly job — disabled; edit or delete me |
+
+<!--
+Each row is one defined job under jobs/<name>/. Conventions:
+
+- Job         — the name (= the directory under jobs/).
+- Schedule    — the cron expression, in backticks.
+- Enabled     — ✅ enabled / ⏸️ disabled (registered but not synced).
+- Last run    — YYYY-MM-DD HH:MM of the newest jobs/runs/ record, or — never —.
+- Status      — last run outcome: ✅ ok (<dur>) / ❌ failed (exit n) / ⏱️ timed out / — never —.
+- Description — one line, from the job's `description` field.
+
+`/job <name>` adds a row (⏸️ disabled); `/job enable|disable` flips the
+Enabled cell; `/job run-now` updates Last run + Status. Don't maintain by
+hand. To install the enabled jobs into your scheduler backend, run
+`/job sync` (driven by `.claude/job-runner.md`).
+-->
